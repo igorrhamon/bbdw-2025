@@ -1,0 +1,93 @@
+# Docker Compose para desenvolvimento do projeto BBDW 2025
+# Otimizações implementadas:
+# - Uso de volumes nomeados para persistência de dados
+# - Variáveis de ambiente para configuração flexível
+# - Health checks para garantir disponibilidade dos serviços
+# - Networks isoladas para segurança
+# - Restart policies para resiliência
+
+version: '3.8'
+
+services:
+  # Serviço de banco de dados PostgreSQL
+  # Otimização: Isolado em container para consistência entre ambientes
+  postgres:
+    image: postgres:15-alpine
+    container_name: bbdw-postgres
+    # Otimização: Restart automático em caso de falhas
+    restart: unless-stopped
+    environment:
+      # Otimização: Variáveis de ambiente para fácil configuração
+      POSTGRES_DB: ${POSTGRES_DB:-bbdw_dev}
+      POSTGRES_USER: ${POSTGRES_USER:-bbdw_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bbdw_password}
+      # Otimização: Configuração de performance para desenvolvimento
+      POSTGRES_INITDB_ARGS: "-E UTF8 --locale=pt_BR.UTF-8"
+    ports:
+      # Otimização: Porta exposta para acesso externo durante desenvolvimento
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      # Otimização: Volume nomeado para persistência de dados entre restarts
+      - postgres_data:/var/lib/postgresql/data
+      # Otimização: Scripts de inicialização do banco
+      - ./database/init:/docker-entrypoint-initdb.d
+    networks:
+      - bbdw-network
+    # Otimização: Health check para garantir disponibilidade
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-bbdw_user} -d ${POSTGRES_DB:-bbdw_dev}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Serviço do backend da aplicação
+  # Otimização: Separação de concerns e escalabilidade
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      # Otimização: Build args para diferentes ambientes
+      args:
+        NODE_ENV: development
+    container_name: bbdw-backend
+    restart: unless-stopped
+    environment:
+      # Otimização: Variáveis de ambiente centralizadas
+      NODE_ENV: ${NODE_ENV:-development}
+      PORT: ${BACKEND_PORT:-3000}
+      # Otimização: Connection string usando service name do Docker
+      DATABASE_URL: postgresql://${POSTGRES_USER:-bbdw_user}:${POSTGRES_PASSWORD:-bbdw_password}@postgres:5432/${POSTGRES_DB:-bbdw_dev}
+      # Otimização: Configurações adicionais
+      LOG_LEVEL: ${LOG_LEVEL:-debug}
+      JWT_SECRET: ${JWT_SECRET:-dev_secret_change_in_production}
+    ports:
+      - "${BACKEND_PORT:-3000}:3000"
+    volumes:
+      # Otimização: Bind mount do código para hot-reload durante desenvolvimento
+      - ./src:/app/src
+      - ./package.json:/app/package.json
+      # Otimização: Volume anônimo para node_modules (evita conflitos)
+      - /app/node_modules
+    networks:
+      - bbdw-network
+    # Otimização: Depende do postgres estar saudável antes de iniciar
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Otimização: Health check do backend
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+# Otimização: Volumes nomeados para persistência e performance
+volumes:
+  postgres_data:
+    driver: local
+
+# Otimização: Network customizada para isolamento e comunicação entre serviços
+networks:
+  bbdw-network:
+    driver: bridge
