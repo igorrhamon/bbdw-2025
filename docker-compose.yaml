@@ -6,8 +6,6 @@
 # - Networks isoladas para segurança
 # - Restart policies para resiliência
 
-version: '3.8'
-
 services:
   # Serviço de banco de dados PostgreSQL
   # Otimização: Isolado em container para consistência entre ambientes
@@ -44,8 +42,8 @@ services:
   # Otimização: Separação de concerns e escalabilidade
   backend:
     build:
-      context: .
-      dockerfile: Dockerfile
+      context: ./agent-ai
+      dockerfile: src/main/docker/Dockerfile.jvm
       # Otimização: Build args para diferentes ambientes
       args:
         NODE_ENV: development
